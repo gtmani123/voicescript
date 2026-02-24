@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VoiceScript — Intelligent Dictation & Grammar Correction</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600&family=DM+Sans:wght@300;400;500&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* ── TOKENS ── */
+  :root {
+    --bg:          #f5f2ec;
+    --surface:     #faf8f4;
+    --surface-2:   #eeebe3;
+    --border:      #d9d4c7;
+    --ink:         #1a1916;
+    --ink-2:       #5a5750;
+    --ink-3:       #9b9690;
+    --accent:      #2c4a3e;
+    --accent-lt:   #3d6b5b;
+    --accent-bg:   #eaf2ee;
+    --warn:        #8b4513;
+    --warn-bg:     #fdf3ec;
+    --ok:          #2c5f3b;
+    --ok-bg:       #edf7f0;
+    --pulse:       #c05a2a;
+    --radius:      10px;
+    --shadow:      0 2px 16px rgba(26,25,22,.08);
+    --shadow-lg:   0 8px 40px rgba(26,25,22,.13);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── NOISE TEXTURE ── */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 0;
+    opacity: .6;
+  }
+
+  /* ── HEADER ── */
+  header {
+    position: relative;
+    z-index: 1;
+    padding: 2rem 2.5rem 1.5rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+  }
+
+  .brand-icon {
+    width: 38px; height: 38px;
+    background: var(--accent);
+    border-radius: 8px;
+    display: grid; place-items: center;
+  }
+
+  .brand-icon svg { width: 20px; height: 20px; }
+
+  .brand h1 {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.4rem;
+    font-weight: 600;
+    letter-spacing: -.02em;
+    line-height: 1;
+  }
+
+  .brand span {
+    display: block;
+    font-family: 'DM Sans', sans-serif;
+    font-size: .7rem;
+    font-weight: 400;
+    color: var(--ink-2);
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    margin-top: 2px;
+  }
+
+  /* API KEY AREA */
+  .api-zone {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: .4rem .75rem;
+  }
+
+  .api-zone label {
+    font-size: .72rem;
+    color: var(--ink-2);
+    white-space: nowrap;
+    font-weight: 500;
+  }
+
+  .api-zone input {
+    font-family: 'DM Mono', monospace;
+    font-size: .72rem;
+    border: none;
+    background: transparent;
+    color: var(--ink);
+    width: 200px;
+    outline: none;
+  }
+
+  .api-zone input::placeholder { color: var(--ink-3); }
+
+  .api-save-btn {
+    font-size: .7rem;
+    font-weight: 500;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 5px;
+    padding: .25rem .6rem;
+    cursor: pointer;
+    transition: background .2s;
+  }
+
+  .api-save-btn:hover { background: var(--accent-lt); }
+
+  /* ── MAIN ── */
+  main {
+    position: relative;
+    z-index: 1;
+    flex: 1;
+    max-width: 1100px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 2rem 1.5rem 3rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.75rem;
+  }
+
+  /* ── STATUS BAR ── */
+  .status-bar {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: .75rem 1.25rem;
+    box-shadow: var(--shadow);
+  }
+
+  .status-dot {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    background: var(--ink-3);
+    transition: background .3s;
+    flex-shrink: 0;
+  }
+
+  .status-dot.idle    { background: var(--ink-3); }
+  .status-dot.listen  { background: var(--pulse); animation: pulse 1.2s infinite; }
+  .status-dot.process { background: #c09a2a; animation: pulse 1s infinite; }
+  .status-dot.done    { background: var(--ok); }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50%       { opacity: .5; transform: scale(1.3); }
+  }
+
+  .status-text {
+    font-size: .82rem;
+    font-weight: 500;
+    color: var(--ink-2);
+    flex: 1;
+  }
+
+  .word-count-badge {
+    font-family: 'DM Mono', monospace;
+    font-size: .7rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: .2rem .65rem;
+    color: var(--ink-2);
+  }
+
+  /* ── CONTROLS ── */
+  .controls {
+    display: flex;
+    gap: .75rem;
+    flex-wrap: wrap;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    font-family: 'DM Sans', sans-serif;
+    font-size: .85rem;
+    font-weight: 500;
+    border-radius: var(--radius);
+    padding: .65rem 1.2rem;
+    cursor: pointer;
+    border: none;
+    transition: all .2s;
+    white-space: nowrap;
+  }
+
+  .btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+  .btn-primary {
+    background: var(--accent);
+    color: #fff;
+    box-shadow: 0 2px 8px rgba(44,74,62,.25);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: var(--accent-lt);
+    box-shadow: 0 4px 14px rgba(44,74,62,.35);
+    transform: translateY(-1px);
+  }
+
+  .btn-danger {
+    background: #8b2020;
+    color: #fff;
+    box-shadow: 0 2px 8px rgba(139,32,32,.2);
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background: #a02828;
+    transform: translateY(-1px);
+  }
+
+  .btn-ghost {
+    background: var(--surface);
+    color: var(--ink-2);
+    border: 1px solid var(--border);
+  }
+
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
+
+  .btn:disabled {
+    opacity: .4;
+    cursor: not-allowed;
+    transform: none !important;
+    box-shadow: none !important;
+  }
+
+  /* ── PANELS ── */
+  .panels {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.25rem;
+  }
+
+  @media (max-width: 720px) {
+    .panels { grid-template-columns: 1fr; }
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: .85rem 1.1rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+
+  .panel-title {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    font-size: .78rem;
+    font-weight: 600;
+    color: var(--ink-2);
+    letter-spacing: .06em;
+    text-transform: uppercase;
+  }
+
+  .panel-title svg { width: 14px; height: 14px; }
+
+  .panel-badge {
+    font-family: 'DM Mono', monospace;
+    font-size: .65rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: .15rem .55rem;
+    color: var(--ink-3);
+  }
+
+  .panel-actions {
+    display: flex;
+    gap: .4rem;
+  }
+
+  .icon-btn {
+    width: 30px; height: 30px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink-2);
+    cursor: pointer;
+    display: grid; place-items: center;
+    transition: all .15s;
+  }
+
+  .icon-btn svg { width: 14px; height: 14px; }
+  .icon-btn:hover { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
+
+  .panel textarea {
+    flex: 1;
+    min-height: 240px;
+    padding: 1rem 1.1rem;
+    font-family: 'DM Sans', sans-serif;
+    font-size: .9rem;
+    line-height: 1.7;
+    color: var(--ink);
+    background: transparent;
+    border: none;
+    resize: vertical;
+    outline: none;
+  }
+
+  .panel textarea::placeholder { color: var(--ink-3); font-style: italic; }
+
+  /* corrected panel highlight */
+  .panel.corrected { border-color: rgba(44,74,62,.25); }
+  .panel.corrected .panel-head { background: var(--accent-bg); }
+  .panel.corrected .panel-title { color: var(--accent); }
+
+  /* ── INTERIM OVERLAY ── */
+  .interim-note {
+    font-size: .72rem;
+    color: var(--ink-3);
+    font-style: italic;
+    padding: .4rem 1.1rem .6rem;
+    border-top: 1px dashed var(--border);
+  }
+
+  /* ── NOTIFICATION TOAST ── */
+  .toast {
+    position: fixed;
+    bottom: 1.5rem; right: 1.5rem;
+    background: var(--ink);
+    color: #fff;
+    font-size: .8rem;
+    padding: .65rem 1.1rem;
+    border-radius: 8px;
+    box-shadow: var(--shadow-lg);
+    z-index: 999;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: all .25s;
+    pointer-events: none;
+  }
+
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  /* ── FOOTER ── */
+  footer {
+    position: relative; z-index: 1;
+    text-align: center;
+    padding: 1.25rem;
+    border-top: 1px solid var(--border);
+    font-size: .72rem;
+    color: var(--ink-3);
+    background: var(--surface);
+  }
+
+  /* ── RESPONSIVE HEADER ── */
+  @media (max-width: 680px) {
+    header { padding: 1.25rem; }
+    .api-zone input { width: 130px; }
+    .brand h1 { font-size: 1.15rem; }
+  }
+
+  @media (max-width: 480px) {
+    main { padding: 1.25rem 1rem 2rem; }
+    .controls { gap: .5rem; }
+    .btn { padding: .6rem .9rem; font-size: .8rem; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ══ HEADER ══ -->
+<header>
+  <div class="brand">
+    <div class="brand-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/>
+        <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+        <line x1="12" y1="19" x2="12" y2="23"/>
+        <line x1="8" y1="23" x2="16" y2="23"/>
+      </svg>
+    </div>
+    <div>
+      <h1>VoiceScript</h1>
+      <span>Intelligent Dictation &amp; Grammar Correction</span>
+    </div>
+  </div>
+
+  <div class="api-zone" title="Paste your Claude or OpenAI API key here for AI-powered grammar correction">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px;color:var(--ink-3)">
+      <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+    </svg>
+    <label for="apiKeyInput">API Key</label>
+    <input type="password" id="apiKeyInput" placeholder="sk-ant-… or sk-…" autocomplete="off" spellcheck="false">
+    <button class="api-save-btn" onclick="saveApiKey()">Save</button>
+  </div>
+</header>
+
+<!-- ══ MAIN ══ -->
+<main>
+
+  <!-- STATUS BAR -->
+  <div class="status-bar">
+    <div class="status-dot idle" id="statusDot"></div>
+    <div class="status-text" id="statusText">Ready — press <strong>Start Dictation</strong> to begin</div>
+    <div class="word-count-badge" id="wordCountBadge">0 words</div>
+  </div>
+
+  <!-- CONTROLS -->
+  <div class="controls">
+    <button class="btn btn-primary" id="startBtn" onclick="startDictation()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/>
+        <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+        <line x1="12" y1="19" x2="12" y2="23"/>
+        <line x1="8" y1="23" x2="16" y2="23"/>
+      </svg>
+      Start Dictation
+    </button>
+
+    <button class="btn btn-danger" id="stopBtn" onclick="stopDictation()" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+      </svg>
+      Stop Dictation
+    </button>
+
+    <button class="btn btn-ghost" id="correctBtn" onclick="correctGrammar()" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="20 6 9 17 4 12"/>
+      </svg>
+      Correct Grammar
+    </button>
+
+    <button class="btn btn-ghost" onclick="clearAll()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/>
+        <path d="M9 6V4h6v2"/>
+      </svg>
+      Clear All
+    </button>
+  </div>
+
+  <!-- PANELS -->
+  <div class="panels">
+
+    <!-- RAW TRANSCRIPTION -->
+    <div class="panel" id="rawPanel">
+      <div class="panel-head">
+        <div class="panel-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+          </svg>
+          Raw Transcription
+        </div>
+        <div class="panel-actions">
+          <button class="icon-btn" onclick="copyText('rawText')" title="Copy raw text">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+            </svg>
+          </button>
+          <button class="icon-btn" onclick="downloadText('rawText', 'raw-transcription')" title="Download as TXT">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <textarea id="rawText" placeholder="Your spoken words will appear here in real time…" spellcheck="false"></textarea>
+      <div class="interim-note" id="interimNote" style="display:none">⏳ Listening… (interim results shown above)</div>
+    </div>
+
+    <!-- CORRECTED TEXT -->
+    <div class="panel corrected" id="correctedPanel">
+      <div class="panel-head">
+        <div class="panel-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+          </svg>
+          Corrected Text
+        </div>
+        <div class="panel-actions">
+          <button class="icon-btn" onclick="copyText('correctedText')" title="Copy corrected text">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+            </svg>
+          </button>
+          <button class="icon-btn" onclick="downloadText('correctedText', 'corrected-transcription')" title="Download as TXT">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <textarea id="correctedText" placeholder="Grammatically corrected text will appear here after processing…" spellcheck="false"></textarea>
+    </div>
+
+  </div>
+</main>
+
+<footer>
+  VoiceScript &nbsp;·&nbsp; Works in Chrome &amp; Edge &nbsp;·&nbsp; Powered by Web Speech API + Claude / OpenAI
+</footer>
+
+<div class="toast" id="toast"></div>
+
+<!-- ══════════════════════════════════
+     JAVASCRIPT
+══════════════════════════════════ -->
+<script>
+/* ───────── CONFIG ───────── */
+// ⬇  PASTE YOUR API KEY HERE (or enter it in the header field and click Save) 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
+const DEFAULT_API_KEY = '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';          // e.g. 'sk-ant-api03-xxxx'  or  'sk-xxxx'
+const CORRECTION_MODEL_CLAUDE = 'claude-haiku-4-5-20251001'; // fast + cheap
+const CORRECTION_MODEL_OPENAI = 'gpt-3.5-turbo';
+
+/* ───────── STATE ───────── */
+let recognition      = null;
+let isListening      = false;
+let finalTranscript  = '';
+let interimTranscript = '';
+let apiKey           = DEFAULT_API_KEY;
+
+/* ───────── INIT ───────── */
+window.addEventListener('DOMContentLoaded', () => {
+  const saved = localStorage.getItem('vs_api_key');
+  if (saved) {
+    apiKey = saved;
+    document.getElementById('apiKeyInput').value = saved;
+  }
+
+  if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+    setStatus('process', '⚠️ Your browser does not support the Web Speech API. Please use Chrome or Edge.');
+    document.getElementById('startBtn').disabled = true;
+  }
+});
+
+function saveApiKey() {
+  const val = document.getElementById('apiKeyInput').value.trim();
+  if (!val) { showToast('Please enter an API key'); return; }
+  apiKey = val;
+  localStorage.setItem('vs_api_key', val);
+  showToast('API key saved');
+}
+
+/* ───────── SPEECH RECOGNITION ───────── */
+function startDictation() {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  recognition = new SpeechRecognition();
+
+  recognition.lang           = 'en-US';
+  recognition.continuous     = true;
+  recognition.interimResults = true;
+  recognition.maxAlternatives = 1;
+
+  recognition.onstart = () => {
+    isListening = true;
+    setStatus('listen', 'Listening… Speak clearly into your microphone');
+    document.getElementById('startBtn').disabled  = true;
+    document.getElementById('stopBtn').disabled   = false;
+    document.getElementById('correctBtn').disabled = true;
+    document.getElementById('interimNote').style.display = 'block';
+  };
+
+  recognition.onresult = (event) => {
+    interimTranscript = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const t = event.results[i][0].transcript;
+      if (event.results[i].isFinal) {
+        finalTranscript += applyAutoPunctuation(t) + ' ';
+      } else {
+        interimTranscript += t;
+      }
+    }
+    const raw = document.getElementById('rawText');
+    raw.value = finalTranscript + interimTranscript;
+    updateWordCount(raw.value);
+    raw.scrollTop = raw.scrollHeight;
+  };
+
+  recognition.onerror = (e) => {
+    const msgs = {
+      'not-allowed'   : 'Microphone access denied. Please allow microphone permission.',
+      'no-speech'     : 'No speech detected. Please try again.',
+      'network'       : 'Network error during recognition.',
+      'audio-capture' : 'No microphone found.',
+    };
+    setStatus('idle', msgs[e.error] || `Error: ${e.error}`);
+    stopDictation();
+  };
+
+  recognition.onend = () => {
+    if (isListening) {
+      // auto-restart for truly continuous dictation
+      try { recognition.start(); } catch(_) {}
+    }
+  };
+
+  recognition.start();
+}
+
+function stopDictation() {
+  isListening = false;
+  if (recognition) { recognition.stop(); recognition = null; }
+
+  document.getElementById('startBtn').disabled  = false;
+  document.getElementById('stopBtn').disabled   = true;
+  document.getElementById('interimNote').style.display = 'none';
+
+  const raw = document.getElementById('rawText').value.trim();
+  if (raw) {
+    document.getElementById('correctBtn').disabled = false;
+    setStatus('done', 'Dictation stopped. Click "Correct Grammar" to process.');
+  } else {
+    setStatus('idle', 'Ready — press Start Dictation to begin');
+  }
+}
+
+/* ───────── AUTO PUNCTUATION / CAPITALISATION ───────── */
+function applyAutoPunctuation(text) {
+  text = text.trim();
+  if (!text) return text;
+
+  // Capitalise first letter
+  text = text.charAt(0).toUpperCase() + text.slice(1);
+
+  // Add period if no ending punctuation
+  if (!/[.!?,;:]$/.test(text)) text += '.';
+
+  // Common spoken filler → punctuation
+  text = text
+    .replace(/\bcomma\b/gi,      ',')
+    .replace(/\bperiod\b/gi,     '.')
+    .replace(/\bfull stop\b/gi,  '.')
+    .replace(/\bquestion mark\b/gi, '?')
+    .replace(/\bexclamation mark\b/gi, '!')
+    .replace(/\bnew line\b/gi,   '\n')
+    .replace(/\bnew paragraph\b/gi, '\n\n');
+
+  return text;
+}
+
+/* ───────── GRAMMAR CORRECTION ───────── */
+async function correctGrammar() {
+  const rawText = document.getElementById('rawText').value.trim();
+  if (!rawText) { showToast('No text to correct'); return; }
+
+  if (!apiKey) {
+    showToast('Please enter an API key in the header', 3000);
+    fallbackCorrect(rawText);
+    return;
+  }
+
+  setStatus('process', 'Processing grammar correction via AI…');
+  document.getElementById('correctBtn').disabled = true;
+
+  try {
+    let corrected;
+    if (apiKey.startsWith('sk-ant')) {
+      corrected = await correctWithClaude(rawText);
+    } else {
+      corrected = await correctWithOpenAI(rawText);
+    }
+    document.getElementById('correctedText').value = corrected;
+    updateWordCount(rawText);
+    setStatus('done', 'Grammar correction complete ✓');
+    showToast('Text corrected successfully');
+  } catch (err) {
+    console.error(err);
+    setStatus('done', `AI error: ${err.message}. Applying local correction instead.`);
+    fallbackCorrect(rawText);
+  } finally {
+    document.getElementById('correctBtn').disabled = false;
+  }
+}
+
+/* ── Claude (Anthropic) ── */
+async function correctWithClaude(text) {
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type' : 'application/json',
+      'x-api-key'    : apiKey,
+      'anthropic-version': '2023-06-01',
+    },
+    body: JSON.stringify({
+      model      : CORRECTION_MODEL_CLAUDE,
+      max_tokens : 2048,
+      system     : grammarSystemPrompt(),
+      messages   : [{ role: 'user', content: text }],
+    }),
+  });
+
+  if (!res.ok) {
+    const e = await res.json();
+    throw new Error(e.error?.message || `HTTP ${res.status}`);
+  }
+
+  const data = await res.json();
+  return data.content[0].text.trim();
+}
+
+/* ── OpenAI ── */
+async function correctWithOpenAI(text) {
+  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type' : 'application/json',
+      'Authorization': `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model    : CORRECTION_MODEL_OPENAI,
+      messages : [
+        { role: 'system',  content: grammarSystemPrompt() },
+        { role: 'user',    content: text },
+      ],
+      max_tokens  : 2048,
+      temperature : 0.2,
+    }),
+  });
+
+  if (!res.ok) {
+    const e = await res.json();
+    throw new Error(e.error?.message || `HTTP ${res.status}`);
+  }
+
+  const data = await res.json();
+  return data.choices[0].message.content.trim();
+}
+
+function grammarSystemPrompt() {
+  return `You are an expert English grammar editor. 
+The user will provide raw speech-to-text transcription. 
+Your task:
+- Fix all grammatical errors
+- Fix punctuation and capitalisation
+- Fix sentence structure and flow
+- Do NOT change meaning, do NOT summarise, do NOT shorten or omit content
+- Keep an academic, professional tone
+- Return ONLY the corrected text with no preamble, no explanations, no quotation marks around the output`;
+}
+
+/* ── Local fallback (no API key) ── */
+function fallbackCorrect(text) {
+  let t = text;
+
+  // Capitalise first character
+  t = t.charAt(0).toUpperCase() + t.slice(1);
+
+  // Capitalise after sentence-ending punctuation
+  t = t.replace(/([.!?])\s+([a-z])/g, (_, p, l) => `${p} ${l.toUpperCase()}`);
+
+  // Remove redundant "about" after "discuss/discussing"
+  t = t.replace(/\bdiscuss(?:ing|ed|es)?\s+about\b/gi, (m) => m.replace(' about', ''));
+
+  // "a" → "an" before vowel sounds
+  t = t.replace(/\ba ([aeiouAEIOU])/g, 'an $1');
+
+  // Ensure single space after punctuation
+  t = t.replace(/([,;:.!?])(\S)/g, '$1 $2');
+
+  // Trim extra whitespace
+  t = t.replace(/\s{2,}/g, ' ').trim();
+
+  // Ensure ends with punctuation
+  if (!/[.!?]$/.test(t)) t += '.';
+
+  document.getElementById('correctedText').value = t;
+  setStatus('done', 'Local grammar correction applied (no API key — limited corrections)');
+  showToast('Local correction applied (add API key for full AI correction)');
+}
+
+/* ───────── UTILITIES ───────── */
+function setStatus(type, msg) {
+  const dot  = document.getElementById('statusDot');
+  const text = document.getElementById('statusText');
+  dot.className  = `status-dot ${type}`;
+  text.innerHTML = msg;
+}
+
+function updateWordCount(text) {
+  const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+  document.getElementById('wordCountBadge').textContent = `${words} word${words !== 1 ? 's' : ''}`;
+}
+
+function copyText(id) {
+  const el = document.getElementById(id);
+  if (!el.value) { showToast('Nothing to copy'); return; }
+  navigator.clipboard.writeText(el.value).then(() => showToast('Copied to clipboard'));
+}
+
+function downloadText(id, filename) {
+  const el = document.getElementById(id);
+  if (!el.value) { showToast('Nothing to download'); return; }
+  const blob = new Blob([el.value], { type: 'text/plain;charset=utf-8' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href     = url;
+  a.download = `${filename}-${new Date().toISOString().slice(0,10)}.txt`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('File downloaded');
+}
+
+function clearAll() {
+  finalTranscript   = '';
+  interimTranscript = '';
+  document.getElementById('rawText').value       = '';
+  document.getElementById('correctedText').value = '';
+  document.getElementById('correctBtn').disabled = true;
+  updateWordCount('');
+  setStatus('idle', 'Ready — press Start Dictation to begin');
+}
+
+let toastTimer;
+function showToast(msg, ms = 2200) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+}
+</script>
+</body>
+</html>
